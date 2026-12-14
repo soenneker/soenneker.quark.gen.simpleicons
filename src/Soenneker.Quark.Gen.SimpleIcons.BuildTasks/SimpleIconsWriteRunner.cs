@@ -125,8 +125,7 @@ public sealed partial class SimpleIconsWriteRunner : Abstract.ISimpleIconsWriteR
                 if (!actualExtension.Equals(extension, StringComparison.OrdinalIgnoreCase))
                     continue;
 
-                string relativePath = Path.GetRelativePath(rootDir, file).Replace('\\', '/');
-                entries.Add(string.Create(CultureInfo.InvariantCulture, $"{extension}|{relativePath}|{length}|{lastWriteTimeTicks}"));
+                entries.Add(ProjectFileEnumerator.MetadataEntry(rootDir, file, extension, length, lastWriteTimeTicks));
                 break;
             }
         }
@@ -160,10 +159,9 @@ public sealed partial class SimpleIconsWriteRunner : Abstract.ISimpleIconsWriteR
 
             if (Path.GetExtension(file.AsSpan()).Equals(".razor", StringComparison.OrdinalIgnoreCase))
             {
-                foreach (Match match in RazorSimpleIconNamePattern().Matches(content))
+                for (Match match = RazorSimpleIconNamePattern().Match(content); match.Success; match = match.NextMatch())
                 {
-                    if (match.Success && match.Groups.Count >= 2)
-                        icons.GetAlternateLookup<ReadOnlySpan<char>>().Add(match.Groups[1].ValueSpan);
+                    icons.GetAlternateLookup<ReadOnlySpan<char>>().Add(match.Groups[1].ValueSpan);
                 }
             }
         }
@@ -192,7 +190,10 @@ public sealed partial class SimpleIconsWriteRunner : Abstract.ISimpleIconsWriteR
         sb.AppendLine("        return iconName switch");
         sb.AppendLine("        {");
 
-        foreach (string iconName in iconNames.OrderBy(x => x, StringComparer.Ordinal))
+        var sortedNames = new string[iconNames.Count];
+        iconNames.CopyTo(sortedNames);
+        Array.Sort(sortedNames, StringComparer.Ordinal);
+        foreach (string iconName in sortedNames)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -202,8 +203,9 @@ public sealed partial class SimpleIconsWriteRunner : Abstract.ISimpleIconsWriteR
                 continue;
 
             string svgContent = await _fileUtil.Read(path, log: false, cancellationToken).NoSync();
-            string escaped = EscapeForCSharpString(svgContent);
-            sb.Append("            \"").Append(iconName).Append("\" => \"").Append(escaped).AppendLine("\",");
+            sb.Append("            \"").Append(iconName).Append("\" => \"");
+            AppendEscaped(sb, svgContent);
+            sb.AppendLine("\",");
         }
 
         sb.AppendLine("            _ => null");
@@ -235,17 +237,18 @@ public sealed partial class SimpleIconsWriteRunner : Abstract.ISimpleIconsWriteR
         return resourceName.ToLowerInvariant();
     }
 
-    private static string EscapeForCSharpString(string value)
+    private static void AppendEscaped(StringBuilder output, ReadOnlySpan<char> value)
     {
-        if (string.IsNullOrEmpty(value))
-            return value;
-
-        return value
-            .Replace("\\", "\\\\")
-            .Replace("\"", "\\\"")
-            .Replace("\r\n", "\\n")
-            .Replace("\n", "\\n")
-            .Replace("\r", "\\n");
+        int start = 0;
+        for (int i = 0; i < value.Length; i++)
+        {
+            char c = value[i];
+            if (c is not ('\\' or '"' or '\r' or '\n')) continue;
+            output.Append(value[start..i]).Append('\\').Append(c is '\r' or '\n' ? 'n' : c);
+            if (c == '\r' && i + 1 < value.Length && value[i + 1] == '\n') i++;
+            start = i + 1;
+        }
+        output.Append(value[start..]);
     }
 
     private static string GenerateSimpleIconSvgProvider()
