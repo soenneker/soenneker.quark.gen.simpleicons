@@ -117,17 +117,9 @@ public sealed partial class SimpleIconsWriteRunner : Abstract.ISimpleIconsWriteR
 
     private static void AddFileMetadataEntries(List<string> entries, string rootDir, string[] extensions, CancellationToken cancellationToken)
     {
-        foreach ((string file, long length, long lastWriteTimeTicks) in ProjectFileEnumerator.EnumerateMetadata(rootDir, extensions, cancellationToken))
+        foreach (string? entry in ProjectFileEnumerator.EnumerateMetadata(rootDir, extensions, cancellationToken))
         {
-            ReadOnlySpan<char> actualExtension = Path.GetExtension(file.AsSpan());
-            foreach (string extension in extensions)
-            {
-                if (!actualExtension.Equals(extension, StringComparison.OrdinalIgnoreCase))
-                    continue;
-
-                entries.Add(ProjectFileEnumerator.MetadataEntry(rootDir, file, extension, length, lastWriteTimeTicks));
-                break;
-            }
+            if (entry != null) entries.Add(entry);
         }
     }
 
