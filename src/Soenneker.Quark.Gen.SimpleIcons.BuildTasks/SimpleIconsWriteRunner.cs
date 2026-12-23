@@ -105,7 +105,7 @@ public sealed partial class SimpleIconsWriteRunner : Abstract.ISimpleIconsWriteR
         AddFileMetadataEntries(entries, resourcesDir, [".svg"], cancellationToken);
 
         string assemblyLocation = System.IO.Path.Combine(AppContext.BaseDirectory, typeof(SimpleIconsWriteRunner).Assembly.GetName().Name + ".dll");
-        if (!System.IO.File.Exists(assemblyLocation))
+        if (!await _fileUtil.Exists(assemblyLocation, cancellationToken))
             assemblyLocation = Environment.ProcessPath ?? string.Empty;
         if (!string.IsNullOrWhiteSpace(assemblyLocation) && await _fileUtil.Exists(assemblyLocation, cancellationToken).NoSync())
             entries.Add(BuildMetadataEntry("buildtasks", assemblyLocation, "buildtasks"));
