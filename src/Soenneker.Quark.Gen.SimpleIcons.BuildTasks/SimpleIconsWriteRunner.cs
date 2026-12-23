@@ -141,22 +141,29 @@ public sealed partial class SimpleIconsWriteRunner : Abstract.ISimpleIconsWriteR
         var icons = new HashSet<string>(StringComparer.Ordinal);
         IEnumerable<string> files = ProjectFileEnumerator.EnumerateByExtensions(projectDir, [".cs", ".razor"], ct);
 
-        foreach (string file in files)
+        await Parallel.ForEachAsync(files, new ParallelOptions
         {
-            ct.ThrowIfCancellationRequested();
+            MaxDegreeOfParallelism = Math.Min(Environment.ProcessorCount, 8),
+            CancellationToken = ct
+        }, async (file, token) =>
+        {
+            string content = await _fileUtil.Read(file, log: false, token).NoSync();
+            if (!content.Contains("SimpleIcon", StringComparison.Ordinal))
+                return;
 
-            string content = await _fileUtil.Read(file, log: false, ct).NoSync();
-
-            IconUsageScanner.Collect(content, "SimpleIcon.", icons);
+            var found = new HashSet<string>(StringComparer.Ordinal);
+            IconUsageScanner.Collect(content, "SimpleIcon.", found);
 
             if (Path.GetExtension(file.AsSpan()).Equals(".razor", StringComparison.OrdinalIgnoreCase))
             {
                 for (Match match = RazorSimpleIconNamePattern().Match(content); match.Success; match = match.NextMatch())
                 {
-                    icons.GetAlternateLookup<ReadOnlySpan<char>>().Add(match.Groups[1].ValueSpan);
+                    found.GetAlternateLookup<ReadOnlySpan<char>>().Add(match.Groups[1].ValueSpan);
                 }
             }
-        }
+            lock (icons)
+                icons.UnionWith(found);
+        }).NoSync();
 
         return icons;
     }
